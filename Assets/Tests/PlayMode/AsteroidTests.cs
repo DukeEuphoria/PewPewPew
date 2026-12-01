@@ -361,6 +361,7 @@ namespace PewPewPew.Tests
                 Assert.IsNotNull(prefab);
                 Assert.AreNotEqual(0u, prefab.GetComponent<NetworkIdentity>().assetId);
                 Assert.AreEqual(SyncDirection.ServerToClient, ((NetworkBehaviour)prefab.GetComponent(rigidbodySync)).syncDirection);
+                Assert.AreEqual("Update", rigidbodySync.GetField("updateMethod").GetValue(prefab.GetComponent(rigidbodySync)).ToString());
                 Assert.IsFalse(prefab.GetComponent<CircleCollider2D>().isTrigger);
                 Component treasure = prefab.GetComponent(Type.GetType("PewPewPew.World.Treasure, Assembly-CSharp", true));
                 Assert.AreEqual(material, DepositValue<TreasureMaterial>(treasure, "Material"));
@@ -1270,6 +1271,9 @@ namespace PewPewPew.Tests
         public IEnumerator LateClient_ReceivesPreviouslyReleasedPickup()
         {
             const int networkWaitSteps = 100;
+            const float pickupDistance = 30f;
+            const float pickupSpeed = 4f;
+            const float minimumMovement = 1f;
             var networkWait = new WaitForSecondsRealtime(0.02f);
             Set(Server, "m_TreasureChance", 1f);
             Set(Server, "m_MaxTreasure", 1);
@@ -1281,7 +1285,11 @@ namespace PewPewPew.Tests
             float radius = DepositValue<float>(original, "Radius");
             Damage(100000f, radius: 100f);
             Type pickupType = Type.GetType("PewPewPew.World.Treasure, Assembly-CSharp", true);
-            uint pickupId = NetworkServer.spawned.Values.Single(identity => identity.GetComponent(pickupType) != null).netId;
+            NetworkIdentity pickup = NetworkServer.spawned.Values.Single(identity => identity.GetComponent(pickupType) != null);
+            uint pickupId = pickup.netId;
+            Rigidbody2D pickupBody = pickup.GetComponent<Rigidbody2D>();
+            pickupBody.position = Vector2.right * pickupDistance;
+            pickupBody.linearVelocity = Vector2.right * pickupSpeed;
             NetworkClient.RegisterPrefab(AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath));
             NetworkClient.RegisterPrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
                 $"Assets/Resources/SpawnablePrefabs/Treasure/{material} {size}.prefab"));
@@ -1299,6 +1307,10 @@ namespace PewPewPew.Tests
             Assert.AreEqual(material, pickupType.GetProperty("Material").GetValue(clientPickup));
             Assert.AreEqual(size, pickupType.GetProperty("Size").GetValue(clientPickup));
             Assert.AreEqual(radius, (float)pickupType.GetProperty("Radius").GetValue(clientPickup), 0.0001f);
+            float initialPosition = clientPickup.transform.position.x;
+            for (int i = 0; i < networkWaitSteps && clientPickup.transform.position.x < initialPosition + minimumMovement; i++)
+                yield return networkWait;
+            Assert.Greater(clientPickup.transform.position.x, initialPosition + minimumMovement);
         }
 
         [Test]

@@ -215,6 +215,73 @@ namespace PewPewPew.Tests
         }
 
         [UnityTest]
+        public IEnumerator RemoteOwner_SeesMovingPickupAndCollectsIt()
+        {
+            const int waitSteps = 150;
+            const float pickupStart = 30f;
+            const float initialSpeed = 4f;
+            const float changedSpeed = 6f;
+            const float minimumMovement = 1f;
+            var wait = new WaitForSecondsRealtime(0.02f);
+            Component ship = SpawnShip();
+            var cargo = (ShipCargo)m_ShipType.GetField("m_Cargo", Private).GetValue(ship);
+            Type hudType = Type.GetType("PewPewPew.Ships.ShipHudSync, Assembly-CSharp", true);
+            NetworkClient.RegisterPrefab(AssetDatabase.LoadAssetAtPath<GameObject>(ShipPrefab));
+            NetworkClient.RegisterPrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Assets/Resources/SpawnablePrefabs/Treasure/Gold Small.prefab"));
+            NetworkClient.Connect("localhost");
+            for (int i = 0; i < waitSteps && !NetworkClient.isConnected; i++) yield return wait;
+            Assert.IsTrue(NetworkClient.isConnected);
+            NetworkClient.connection.isAuthenticated = true;
+            NetworkConnectionToClient connection = NetworkServer.connections.Values.Single();
+            connection.isAuthenticated = true;
+            Assert.IsTrue(NetworkServer.AddPlayerForConnection(connection, m_Ship));
+            NetworkClient.Ready();
+            uint shipId = m_Ship.GetComponent<NetworkIdentity>().netId;
+            for (int i = 0; i < waitSteps && !NetworkClient.spawned.ContainsKey(shipId); i++) yield return wait;
+            Assert.IsTrue(NetworkClient.spawned.ContainsKey(shipId));
+            GameObject remoteShip = NetworkClient.spawned[shipId].gameObject;
+            foreach (Collider2D collider in remoteShip.GetComponentsInChildren<Collider2D>()) collider.enabled = false;
+
+            NetworkIdentity pickup = SpawnPickup(TreasureMaterial.Gold, TreasureSize.Small,
+                Vector2.right * pickupStart, Vector2.left * initialSpeed);
+            uint pickupId = pickup.netId;
+            for (int i = 0; i < waitSteps && !NetworkClient.spawned.ContainsKey(pickupId); i++) yield return wait;
+            Assert.IsTrue(NetworkClient.spawned.ContainsKey(pickupId));
+            GameObject remotePickup = NetworkClient.spawned[pickupId].gameObject;
+            remotePickup.GetComponent<Collider2D>().enabled = false;
+            float initialPosition = remotePickup.transform.position.x;
+            for (int i = 0; i < waitSteps && remotePickup.transform.position.x > initialPosition - minimumMovement; i++)
+                yield return wait;
+            Assert.Less(remotePickup.transform.position.x, initialPosition - minimumMovement,
+                "The remote pickup must follow its initial server velocity.");
+
+            pickup.GetComponent<Rigidbody2D>().linearVelocity = Vector2.right * changedSpeed;
+            float minimumPosition = remotePickup.transform.position.x;
+            for (int i = 0; i < waitSteps && remotePickup.transform.position.x < minimumPosition + minimumMovement; i++)
+            {
+                minimumPosition = Mathf.Min(minimumPosition, remotePickup.transform.position.x);
+                yield return wait;
+            }
+            Assert.Greater(remotePickup.transform.position.x, minimumPosition + minimumMovement,
+                "The remote pickup must follow subsequent server-side velocity changes.");
+
+            Rigidbody2D body = pickup.GetComponent<Rigidbody2D>();
+            body.position = (Vector2)m_Ship.transform.position + Vector2.right * initialSpeed;
+            body.linearVelocity = Vector2.left * changedSpeed;
+            Physics2D.SyncTransforms();
+            for (int i = 0; i < waitSteps && NetworkServer.spawned.ContainsKey(pickupId); i++) yield return wait;
+            Assert.IsFalse(NetworkServer.spawned.ContainsKey(pickupId));
+            Assert.AreEqual(1, cargo.Total(TreasureMaterial.Gold));
+            Component hud = remoteShip.GetComponent(hudType);
+            for (int i = 0; i < waitSteps &&
+                (!cargo.Snapshot().SequenceEqual((byte[])hudType.GetProperty("Cargo").GetValue(hud)) ||
+                    NetworkClient.spawned.ContainsKey(pickupId)); i++) yield return wait;
+            CollectionAssert.AreEqual(cargo.Snapshot(), (byte[])hudType.GetProperty("Cargo").GetValue(hud));
+            Assert.IsFalse(NetworkClient.spawned.ContainsKey(pickupId));
+        }
+
+        [UnityTest]
         public IEnumerator LateObserver_SeesBeamAndClearsItWhenPickupDisappears()
         {
             const int waitSteps = 100;

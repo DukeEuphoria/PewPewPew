@@ -271,7 +271,9 @@ missing default assets without replacing existing prefab or catalog settings. If
 catalog has a missing prefab reference, reassign the recreated prefab in the
 catalog. Embedded descriptors
 are sent with asteroid snapshots, including to late observers; released pickups
-use their network prefab identity and synchronize their scale.
+use their network prefab identity and synchronize their scale and server
+position. Their network rigidbody uses Update interpolation so remote clients
+see motion and changes caused by gravity, collisions and tractor beams.
 
 ## Prefab references and presentation
 

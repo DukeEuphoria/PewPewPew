@@ -137,7 +137,8 @@ namespace PewPewPew.Editor
             serialized.ApplyModifiedPropertiesWithoutUndo();
             var sync = root.AddComponent<NetworkRigidbodyUnreliable2D>();
             sync.target = root.transform;
-            sync.updateMethod = UpdateMethod.FixedUpdate;
+            // Mirror's rigidbody component hides the transform's FixedUpdate message.
+            sync.updateMethod = UpdateMethod.Update;
             sync.syncDirection = SyncDirection.ServerToClient;
             var visual = new GameObject("Visual");
             visual.transform.SetParent(root.transform, false);
